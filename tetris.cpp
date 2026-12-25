@@ -1,7 +1,5 @@
 // Name: Ahmad Masood Mirza    Roll No: bscs26020
 #include <iostream>
-#include <cstdlib>
-#include <ctime>
 #include "picture.h"
 #include "helper.h"
 using namespace std;
@@ -21,6 +19,10 @@ Picture img;
 int board[ROWS][COLS];
 Piece cur;
 int lines_cleared = 0;
+int score = 0;
+int level = 1;
+int points[5] = { 0, 100, 300, 500, 800 };
+int seed = 12345;
 
 int shapes[7][4][4] = {
     {{0,0,0,0}, {1,1,1,1}, {0,0,0,0}, {0,0,0,0}},
@@ -32,7 +34,7 @@ int shapes[7][4][4] = {
     {{0,0,0,0}, {0,0,1,0}, {1,1,1,0}, {0,0,0,0}}
 };
 
-unsigned char colors[9][3] = {
+unsigned char colors[11][3] = {
     {15, 15, 20},
     {0, 240, 240},
     {240, 240, 0},
@@ -41,7 +43,9 @@ unsigned char colors[9][3] = {
     {240, 0, 0},
     {0, 0, 240},
     {240, 160, 0},
-    {35, 35, 45}
+    {35, 35, 45},
+    {255, 255, 255},
+    {170, 170, 190}
 };
 
 void fill_rect(int x1, int y1, int x2, int y2, int ci) {
@@ -84,6 +88,92 @@ void draw_piece() {
     }
 }
 
+char font_chars[] = "0123456789ACDEGILMNOPRSTUVX";
+char font[27][16] = {
+    "111101101101111",
+    "010110010010111",
+    "111001111100111",
+    "111001111001111",
+    "101101111001001",
+    "111100111001111",
+    "111100111101111",
+    "111001001010010",
+    "111101111101111",
+    "111101111001111",
+    "010101111101101",
+    "111100100100111",
+    "110101101101110",
+    "111100111100111",
+    "111100101101111",
+    "111010010010111",
+    "100100100100111",
+    "101111111101101",
+    "110101101101101",
+    "111101101101111",
+    "111101111100100",
+    "110101110101101",
+    "111100111001111",
+    "111010010010010",
+    "101101101101111",
+    "101101101101010",
+    "101101010101101"
+};
+
+void draw_text(int x, int y, const char text[], int scale, int ci) {
+    for (int i = 0; text[i] != '\0'; i++) {
+        int k = -1;
+        for (int j = 0; j < 27; j++) {
+            if (font_chars[j] == text[i]) k = j;
+        }
+        if (k >= 0) {
+            for (int r = 0; r < 5; r++) {
+                for (int c = 0; c < 3; c++) {
+                    if (font[k][r * 3 + c] == '1') {
+                        int px = x + i * 4 * scale + c * scale;
+                        int py = y + r * scale;
+                        fill_rect(px, py, px + scale - 1, py + scale - 1, ci);
+                    }
+                }
+            }
+        }
+    }
+}
+
+void draw_number(int x, int y, int value, int scale, int ci) {
+    char text[12];
+    int n = 0;
+    if (value == 0) {
+        text[n++] = '0';
+    }
+    char digits[12];
+    int d = 0;
+    while (value > 0) {
+        digits[d++] = '0' + value % 10;
+        value = value / 10;
+    }
+    while (d > 0) {
+        text[n++] = digits[--d];
+    }
+    text[n] = '\0';
+    draw_text(x, y, text, scale, ci);
+}
+
+void draw_panel() {
+    int px = COLS * CELL + 15;
+    draw_text(px, 30, "SCORE", 3, 10);
+    draw_number(px, 60, score, 3, 9);
+    draw_text(px, 130, "LEVEL", 3, 10);
+    draw_number(px, 160, level, 3, 9);
+    draw_text(px, 230, "LINES", 3, 10);
+    draw_number(px, 260, lines_cleared, 3, 9);
+}
+
+int random_piece() {
+    int t = get_time() * 1000;
+    seed = (seed * 75 + 74 + t) % 65537;
+    return seed % 7;
+}
+
 bool collides(const Piece& p, int nx, int ny) {
     for (int r = 0; r < 4; r++) {
         for (int c = 0; c < 4; c++) {
@@ -99,7 +189,7 @@ bool collides(const Piece& p, int nx, int ny) {
 }
 
 void new_piece() {
-    cur.type = rand() % 7;
+    cur.type = random_piece();
     cur.x = 3;
     cur.y = 0;
     for (int r = 0; r < 4; r++) {
@@ -114,10 +204,13 @@ void new_piece() {
             }
         }
         lines_cleared = 0;
+        score = 0;
+        level = 1;
     }
 }
 
 void clear_lines() {
+    int count = 0;
     int r = ROWS - 1;
     while (r >= 0) {
         bool full = true;
@@ -133,12 +226,14 @@ void clear_lines() {
             for (int c = 0; c < COLS; c++) {
                 board[0][c] = 0;
             }
-            lines_cleared++;
-            cout << "Lines: " << lines_cleared << "\n";
+            count++;
         } else {
             r--;
         }
     }
+    score += points[count] * level;
+    lines_cleared += count;
+    level = lines_cleared / 10 + 1;
 }
 
 void lock_piece() {
@@ -171,13 +266,11 @@ void rotate_piece() {
 }
 
 int main() {
-    img.W = COLS * CELL;
+    img.W = COLS * CELL + 150;
     img.H = ROWS * CELL;
-    srand((unsigned)time(0));
-    new_piece();
 
-    double fall_delay = 0.6;
     double last_fall = 0;
+    bool started = false;
     double move_time = 0;
     double drop_time = 0;
 
@@ -185,7 +278,13 @@ int main() {
     cout << "Left/Right arrows: move | Up arrow: rotate | Down arrow: soft drop | Q: quit\n";
 
     while (display(img, 60)) {
+        if (!started) {
+            new_piece();
+            started = true;
+        }
         double now = get_time();
+        double fall_delay = 0.6 - (level - 1) * 0.05;
+        if (fall_delay < 0.1) fall_delay = 0.1;
 
         if (is_key_pressed('Q')) {
             close_display();
@@ -218,6 +317,7 @@ int main() {
 
         draw_board();
         draw_piece();
+        draw_panel();
     }
     return 0;
 }
